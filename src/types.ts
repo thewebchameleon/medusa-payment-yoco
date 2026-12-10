@@ -11,13 +11,29 @@ export const YocoOptionsSchema = z.object({
     .refine((val) => val.startsWith("sk_test_") || val.startsWith("sk_live_"), {
       message: "secretKey must start with 'sk_test_' or 'sk_live_'",
     }),
+  webhookSecret: z.string().regex(/^whsec_[A-Za-z0-9+/]+=*$/).optional(),
   debug: z.boolean().optional().default(false),
   successUrl: z.string().regex(/^https?:\/\/.+/, "successUrl must be a valid URL").optional(),
   cancelUrl: z.string().regex(/^https?:\/\/.+/, "cancelUrl must be a valid URL").optional(),
   failureUrl: z.string().regex(/^https?:\/\/.+/, "failureUrl must be a valid URL").optional(),
 })
 
-export type YocoOptions = z.infer<typeof YocoOptionsSchema>
+export interface RefundAttempt {
+  checkoutId: string
+  sessionId: string
+  operation: string
+  cents: number
+  refundId?: string
+  status: "new" | "pending" | "succeeded" | "failed"
+}
+
+export interface RefundJournal {
+  begin(attempt: RefundAttempt): Promise<RefundAttempt>
+  record(operation: string, refundId: string, status: "pending" | "succeeded"): Promise<RefundAttempt>
+  reconcile(event: YocoWebhookEvent): Promise<void>
+}
+
+export type YocoOptions = z.infer<typeof YocoOptionsSchema> & { refundJournal?: RefundJournal }
 
 // ============================================
 // YOCO API TYPES
@@ -26,7 +42,7 @@ export type YocoOptions = z.infer<typeof YocoOptionsSchema>
 export interface YocoCheckout {
   id: string
   redirectUrl: string
-  status: "created" | "pending" | "completed" | "cancelled" | "expired"
+  status: "created" | "started" | "pending" | "completed" | "cancelled" | "expired"
   amount: number
   currency: string
   paymentId: string | null
@@ -37,16 +53,17 @@ export interface YocoRefund {
   id: string
   refundId: string
   message: string
-  status: "successful" | "failed"
+  status: "succeeded" | "pending" | "failed"
   amount?: number
 }
 
 export interface YocoWebhookEvent {
   id: string
-  type: "payment.succeeded" | "payment.failed"
+  type: "payment.succeeded" | "payment.failed" | "refund.succeeded" | "refund.failed"
   createdDate: string
   payload: {
     id: string
+    mode: "test" | "live"
     status: string
     amount: number
     currency: string
@@ -61,6 +78,7 @@ export interface YocoWebhookEvent {
 export interface YocoError {
   errorCode: string
   errorMessage: string
+  message?: string
   displayMessage?: string
 }
 
@@ -89,7 +107,7 @@ export class YocoPaymentError extends Error {
 
   static fromYocoError(error: YocoError): YocoPaymentError {
     const code = this.mapErrorCode(error.errorCode)
-    const message = error.displayMessage || error.errorMessage || "Payment processing failed"
+    const message = error.displayMessage || error.errorMessage || error.message || "Payment processing failed"
     return new YocoPaymentError(message, code, error)
   }
 

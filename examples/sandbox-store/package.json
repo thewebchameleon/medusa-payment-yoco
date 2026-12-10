@@ -1,0 +1,21 @@
+{
+  "name": "yoco-sandbox-store",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "start": "medusa start --host 127.0.0.1 --port 19102",
+    "migrate": "medusa db:migrate",
+    "seed": "medusa exec ./src/scripts/seed.ts"
+  },
+  "dependencies": {
+    "@medusajs/cli": "2.23.2",
+    "@medusajs/framework": "2.23.2",
+    "@medusajs/medusa": "2.23.2",
+    "medusa-payment-yoco": "file:../..",
+    "pg": "^8.13.0"
+  },
+  "devDependencies": {
+    "ts-node": "^10.9.2",
+    "typescript": "^5.9.3"
+  }
+}

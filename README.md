@@ -22,7 +22,7 @@ The package handles the Yoco Checkout API flow, and provides a simple and consis
 
 ## Compatibility
 
-This package is compatible with Medusa v2.0.0 and above.
+This fork was tested with Medusa 2.23.2 and Node 26. It uses the refund operation key supplied by Medusa.
 
 ## How to use this cute package
 
@@ -45,6 +45,9 @@ npm install medusa-payment-yoco
 ```typescript
 // medusa-config.ts
 import { defineConfig } from "@medusajs/framework/utils"
+import { Pool } from "pg"
+import { createRefundJournal } from "medusa-payment-yoco"
+const pool = new Pool({ connectionString: process.env.DATABASE_URL })
 
 export default defineConfig({
   projectConfig: {
@@ -60,6 +63,8 @@ export default defineConfig({
             id: "yoco",
             options: {
               secretKey: process.env.YOCO_SECRET_KEY,
+              webhookSecret: process.env.YOCO_WEBHOOK_SECRET,
+              refundJournal: createRefundJournal(pool),
               debug: true,
               // Optional: Configure redirect URLs after payment
               successUrl: process.env.YOCO_SUCCESS_URL,
@@ -79,6 +84,7 @@ export default defineConfig({
 ```env
 # Get these from Yoco Business Portal > Selling Online > Payment Gateway
 YOCO_SECRET_KEY=sk_test_xxxxxxxxxxxx
+YOCO_WEBHOOK_SECRET=whsec_xxxxxxxxxxxx
 
 # Optional: Redirect URLs after payment (recommended for production)
 YOCO_SUCCESS_URL=https://your-store.com/checkout/success
@@ -156,11 +162,11 @@ You can access the session ID from the URL query parameter to complete the order
 
 ## Webhook Setup (Production)
 
-For production, set up webhooks in your Yoco Business Portal:
+Register the public HTTPS endpoint using the Checkout API and save its signing secret in `YOCO_WEBHOOK_SECRET`. Preserve the raw body and verify the signature and delivery timestamp before acting. Yoco lists the supported subscription events in its [webhook reference](https://developer.yoco.com/api-reference/checkout-api/webhooks/register-webhook).
 
-1. Go to **Selling Online → Payment Gateway → Webhooks**
-2. Add webhook URL: `https://your-domain.com/hooks/payment/yoco_yoco`
-3. Select events: `payment.succeeded`, `payment.failed`
+For refunds, initialize the PostgreSQL table once by running `await prepareRefundJournal(pool)` during setup. Pass `createRefundJournal(pool)` to the provider. Reuse the same Medusa refund workflow idempotency key for retries and choose a separate key for each new refund.
+
+A pending Yoco refund leaves the Medusa workflow incomplete. The journal records its outcome on a signed refund notification. After `refund.succeeded`, resume the original Medusa refund workflow with its stored session, amount and operation key. The provider reads the confirmed journal entry. The [standalone sandbox store](examples/sandbox-store/README.md) implements this continuation, including duplicate receipt handling. Signed failures leave the refund excluded from the Medusa total.
 
 ## Test Cards
 
@@ -244,7 +250,8 @@ The package supports partial refunds. Simply specify the amount when calling ref
 // Refund R50.00 (5000 cents)
 await paymentService.refundPayment({
   payment_id: "payment_123",
-  amount: 5000,
+  amount: 50,
+  idempotency_key: "return_123_partial",
   // ...
 })
 ```

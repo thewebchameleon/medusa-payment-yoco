@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "allowJs": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "outDir": ".medusa/server"
+  },
+  "include": [
+    "src",
+    "*.js"
+  ],
+  "ts-node": {
+    "transpileOnly": true
+  }
+}

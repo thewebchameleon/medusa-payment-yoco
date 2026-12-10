@@ -4,7 +4,7 @@
   "description": "An awesome Yoco payment provider for Medusa v2 - Accept card payments in South Africa",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "repository": "https://github.com/Nolunga/medusa-payment-yoco.git",
+  "repository": "https://github.com/thewebchameleon/medusa-payment-yoco.git",
   "author": "Nolunga Ngcakane <nolungan@gmail.com>",
   "license": "MIT",
   "keywords": [
@@ -34,13 +34,13 @@
     "prepublishOnly": "npm run clean && npm run build && npm run test"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.22.0"
   },
   "peerDependencies": {
     "@medusajs/framework": "^2.0.0"
   },
   "devDependencies": {
-    "@medusajs/framework": "^2.0.0",
+    "@medusajs/framework": "^2.23.2",
     "@semantic-release/changelog": "^6.0.3",
     "@semantic-release/commit-analyzer": "^11.1.0",
     "@semantic-release/git": "^10.0.1",

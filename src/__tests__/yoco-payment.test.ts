@@ -134,7 +134,7 @@ describe("YocoPaymentService", () => {
 
     it("should reject amounts below minimum", async () => {
       const input = {
-        amount: 100, // R1.00 - below minimum
+        amount: 1, // R1.00 - below minimum
         currency_code: "ZAR",
         context: {},
       }
