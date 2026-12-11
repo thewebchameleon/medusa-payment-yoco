@@ -37,7 +37,7 @@
     "node": ">=22.22.0"
   },
   "peerDependencies": {
-    "@medusajs/framework": "^2.0.0"
+    "@medusajs/framework": "^2.23.2"
   },
   "devDependencies": {
     "@medusajs/framework": "^2.23.2",

@@ -28,7 +28,7 @@ export interface RefundAttempt {
 }
 
 export interface RefundJournal {
-  begin(attempt: RefundAttempt): Promise<RefundAttempt>
+  begin(attempt: RefundAttempt, capturedCents: number): Promise<RefundAttempt>
   record(operation: string, refundId: string, status: "pending" | "succeeded"): Promise<RefundAttempt>
   reconcile(event: YocoWebhookEvent): Promise<void>
 }
@@ -42,11 +42,12 @@ export type YocoOptions = z.infer<typeof YocoOptionsSchema> & { refundJournal?: 
 export interface YocoCheckout {
   id: string
   redirectUrl: string
-  status: "created" | "started" | "pending" | "completed" | "cancelled" | "expired"
+  status: "created" | "started" | "pending" | "processing" | "completed" | "cancelled" | "expired"
   amount: number
   currency: string
   paymentId: string | null
-  metadata: Record<string, unknown>
+  metadata?: Record<string, unknown> | null
+  processingMode: "test" | "live"
 }
 
 export interface YocoRefund {
@@ -59,11 +60,11 @@ export interface YocoRefund {
 
 export interface YocoWebhookEvent {
   id: string
-  type: "payment.succeeded" | "payment.failed" | "refund.succeeded" | "refund.failed"
+  type: "payment.succeeded" | "payment.failed" | "refund.succeeded" | "refund.failed" | "checkout.expired"
   createdDate: string
   payload: {
     id: string
-    mode: "test" | "live"
+    mode?: "test" | "live"
     status: string
     amount: number
     currency: string

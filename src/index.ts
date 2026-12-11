@@ -8,4 +8,4 @@ export { YocoPaymentService }
 export { readYocoEvent } from "./webhook"
 export * from "./types"
 
-export { createRefundJournal, prepareRefundJournal } from "./refund-journal"
+export { createRefundJournal, prepareRefundJournal, YocoRefundMismatchError } from "./refund-journal"

@@ -103,6 +103,7 @@ class YocoPaymentService extends AbstractPaymentProvider<YocoOptions> {
         method,
         headers,
         body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(10000),
       })
 
       const data = await res.json()
@@ -137,6 +138,31 @@ class YocoPaymentService extends AbstractPaymentProvider<YocoOptions> {
     return map[status] || "pending"
   }
 
+  async getCheckout(id: string): Promise<YocoCheckout> {
+    return this.api<YocoCheckout>(`/checkouts/${encodeURIComponent(id)}`)
+  }
+
+  async expireCheckout(id: string): Promise<YocoCheckout> {
+    const checkout = await this.getCheckout(id)
+    if (["expired", "cancelled", "completed", "processing"].includes(checkout.status)) return checkout
+    try {
+      return await this.api<YocoCheckout>(`/checkouts/${encodeURIComponent(id)}/expire`, "POST")
+    } catch (error) {
+      const latest = await this.getCheckout(id)
+      if (["expired", "cancelled", "completed", "processing"].includes(latest.status)) return latest
+      throw error
+    }
+  }
+
+  private async closeCheckout(data?: Record<string, unknown>) {
+    const id = data?.yocoCheckoutId
+    if (typeof id !== "string") return
+    const checkout = await this.expireCheckout(id)
+    if (checkout.status !== "expired" && checkout.status !== "cancelled") {
+      throw new Error("A paid or processing Yoco checkout cannot be replaced or canceled")
+    }
+  }
+
   // ============================================
   // PAYMENT METHODS
   // ============================================
@@ -164,7 +190,9 @@ class YocoPaymentService extends AbstractPaymentProvider<YocoOptions> {
       if (typeof sessionId !== "string" || !sessionId) {
         throw new Error("Missing Medusa payment session ID")
       }
-      const idempotencyKey = `initiate-${sessionId}-${amountInCents}`
+      const revision = typeof input.data?.yocoCheckoutId === "string" ? `-${input.data.yocoCheckoutId}` : ""
+      const idempotencyKey = `initiate-${sessionId}-${amountInCents}${revision}`
+      const expiresAt = typeof input.data?.expiresAt === "string" ? input.data.expiresAt : undefined
       const checkoutPayload = {
         amount: amountInCents,
         currency: "ZAR",
@@ -173,6 +201,7 @@ class YocoPaymentService extends AbstractPaymentProvider<YocoOptions> {
         successUrl: this.options_.successUrl,
         cancelUrl: this.options_.cancelUrl,
         failureUrl: this.options_.failureUrl,
+        expiresAt,
       }
 
       const checkout = await this.api<YocoCheckout>("/checkouts", "POST", checkoutPayload, idempotencyKey)
@@ -186,6 +215,8 @@ class YocoPaymentService extends AbstractPaymentProvider<YocoOptions> {
           yocoCheckoutId: checkout.id,
           redirectUrl: checkout.redirectUrl,
           status: checkout.status,
+          amountInCents,
+          expiresAt,
         },
       }
     } catch (err) {
@@ -198,15 +229,21 @@ class YocoPaymentService extends AbstractPaymentProvider<YocoOptions> {
 
   async updatePayment(input: UpdatePaymentInput): Promise<UpdatePaymentOutput> {
     let data = input.data
-    if (!data?.session_id && typeof data?.yocoCheckoutId === "string") {
-      const existing = await this.api<YocoCheckout>(`/checkouts/${encodeURIComponent(data.yocoCheckoutId)}`)
-      data = { ...data, session_id: existing.metadata?.session_id }
+    if (typeof data?.yocoCheckoutId === "string") {
+      const amount = cents(input.amount)
+      if (input.currency_code.toUpperCase() !== "ZAR") throw new Error("Only ZAR currency is supported")
+      if (data.amountInCents === amount) return { data }
+      const existing = await this.getCheckout(data.yocoCheckoutId)
+      if (existing.amount === amount) return { data: { ...data, amountInCents: amount } }
+      await this.closeCheckout(data)
+      data = { ...data, session_id: data.session_id ?? existing.metadata?.session_id }
     }
     const checkout = await this.initiatePayment({ ...input, data })
     return { data: checkout.data }
   }
 
   async deletePayment(input: DeletePaymentInput): Promise<DeletePaymentOutput> {
+    await this.closeCheckout(input.data)
     return {
       data: input.data,
     }
@@ -219,7 +256,7 @@ class YocoPaymentService extends AbstractPaymentProvider<YocoOptions> {
     }
 
     try {
-      const checkout = await this.api<YocoCheckout>(`/checkouts/${id}`)
+      const checkout = await this.getCheckout(id)
       return { status: this.mapStatus(checkout.status) }
     } catch {
       return { status: "pending" }
@@ -230,7 +267,7 @@ class YocoPaymentService extends AbstractPaymentProvider<YocoOptions> {
     const id = input.data?.yocoCheckoutId as string
 
     try {
-      const checkout = await this.api<YocoCheckout>(`/checkouts/${id}`)
+      const checkout = await this.getCheckout(id)
 
       return {
         status: this.mapStatus(checkout.status),
@@ -248,7 +285,7 @@ class YocoPaymentService extends AbstractPaymentProvider<YocoOptions> {
     const id = input.data?.yocoCheckoutId as string
 
     try {
-      const checkout = await this.api<YocoCheckout>(`/checkouts/${id}`)
+      const checkout = await this.getCheckout(id)
 
       if (checkout.status !== "completed") {
         throw new Error(`Payment not completed: ${checkout.status}`)
@@ -273,14 +310,18 @@ class YocoPaymentService extends AbstractPaymentProvider<YocoOptions> {
     if (typeof checkoutId !== "string" || !operation || !journal) {
       throw new Error("Refunds require a checkout ID, a stable operation key and a durable refund journal")
     }
-    let sessionId = input.data?.session_id
-    if (typeof sessionId !== "string" || !sessionId) {
-      const checkout = await this.api<YocoCheckout>(`/checkouts/${encodeURIComponent(checkoutId)}`)
-      sessionId = checkout.metadata?.session_id
+    const checkout = await this.getCheckout(checkoutId)
+    const mode = this.options_.secretKey.startsWith("sk_test_") ? "test" : "live"
+    if (checkout.status !== "completed" || checkout.currency !== "ZAR" ||
+        checkout.processingMode !== mode || !Number.isSafeInteger(checkout.amount) || checkout.amount <= 0) {
+      throw new Error("Refunds require a completed Yoco checkout in the same mode and currency")
     }
+    const sessionId = input.data?.session_id ?? checkout.metadata?.session_id
     if (typeof sessionId !== "string" || !sessionId) throw new Error("Missing refund session ID")
     const amount = cents(input.amount)
-    let attempt: RefundAttempt = await journal.begin({ checkoutId, sessionId, operation, cents: amount, status: "new" })
+    let attempt: RefundAttempt = await journal.begin(
+      { checkoutId, sessionId, operation, cents: amount, status: "new" }, checkout.amount,
+    )
     if (attempt.status === "new") {
       const refund = await this.api<YocoRefund>(
         `/checkouts/${encodeURIComponent(checkoutId)}/refund`, "POST",
@@ -297,6 +338,7 @@ class YocoPaymentService extends AbstractPaymentProvider<YocoOptions> {
   }
 
   async cancelPayment(input: CancelPaymentInput): Promise<CancelPaymentOutput> {
+    await this.closeCheckout(input.data)
     return {
       data: {
         ...input.data,
@@ -312,7 +354,7 @@ class YocoPaymentService extends AbstractPaymentProvider<YocoOptions> {
     }
 
     try {
-      const checkout = await this.api<YocoCheckout>(`/checkouts/${id}`)
+      const checkout = await this.getCheckout(id)
       return {
         data: {
           ...input.data,
@@ -327,15 +369,17 @@ class YocoPaymentService extends AbstractPaymentProvider<YocoOptions> {
 
   async getWebhookActionAndData(payload: ProviderWebhookPayload["payload"]): Promise<WebhookActionResult> {
     const event = readYocoEvent(payload, this.options_.webhookSecret)
-    if (!["payment.succeeded", "payment.failed", "refund.succeeded", "refund.failed"].includes(event.type)) {
+    if (!["payment.succeeded", "payment.failed", "refund.succeeded", "refund.failed", "checkout.expired"].includes(event.type)) {
       return { action: "not_supported" }
     }
     const body = event.payload
     const mode = this.options_.secretKey.startsWith("sk_test_") ? "test" : "live"
-    if (body.mode !== mode || body.currency !== "ZAR" || !Number.isSafeInteger(body.amount) ||
+    const eventMode = body.mode ?? (event.type === "checkout.expired" ? (await this.getCheckout(body.id)).processingMode : undefined)
+    if (eventMode !== mode || body.currency !== "ZAR" || !Number.isSafeInteger(body.amount) ||
         body.amount <= 0 || !body.id || event.type.split(".")[1] !== body.status) {
       throw new Error("Invalid Yoco event details")
     }
+    if (event.type === "checkout.expired") return { action: "not_supported" }
     if (event.type.startsWith("refund.")) {
       if (!this.options_.refundJournal) throw new Error("Missing Yoco refund journal")
       await this.options_.refundJournal.reconcile(event)

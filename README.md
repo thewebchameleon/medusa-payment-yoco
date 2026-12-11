@@ -22,7 +22,7 @@ The package handles the Yoco Checkout API flow, and provides a simple and consis
 
 ## Compatibility
 
-This fork was tested with Medusa 2.23.2 and Node 26. It uses the refund operation key supplied by Medusa.
+This fork targets Medusa 2.23.2 or later in the 2.x series and requires Node 22.22.0 or later. It uses the refund operation key supplied by Medusa.
 
 ## How to use this cute package
 
@@ -162,11 +162,13 @@ You can access the session ID from the URL query parameter to complete the order
 
 ## Webhook Setup (Production)
 
-Register the public HTTPS endpoint using the Checkout API and save its signing secret in `YOCO_WEBHOOK_SECRET`. Preserve the raw body and verify the signature and delivery timestamp before acting. Yoco lists the supported subscription events in its [webhook reference](https://developer.yoco.com/api-reference/checkout-api/webhooks/register-webhook).
+Register a custom public HTTPS POST endpoint with the Checkout API and save its signing secret in `YOCO_WEBHOOK_SECRET`. Preserve the raw body and verify the signature and delivery timestamp before acting. The [standalone sandbox store](examples/sandbox-store/README.md) shows the custom endpoint pattern. Subscribe to `checkout.expired` explicitly if the store uses expiry notifications. See the [Yoco webhook reference](https://developer.yoco.com/api-reference/checkout-api/webhooks/register-webhook).
 
 For refunds, initialize the PostgreSQL table once by running `await prepareRefundJournal(pool)` during setup. Pass `createRefundJournal(pool)` to the provider. Reuse the same Medusa refund workflow idempotency key for retries and choose a separate key for each new refund.
 
 A pending Yoco refund leaves the Medusa workflow incomplete. The journal records its outcome on a signed refund notification. After `refund.succeeded`, resume the original Medusa refund workflow with its stored session, amount and operation key. The provider reads the confirmed journal entry. The [standalone sandbox store](examples/sandbox-store/README.md) implements this continuation, including duplicate receipt handling. Signed failures leave the refund excluded from the Medusa total.
+
+The journal serializes new operations by checkout. An unresolved operation reserves its amount and blocks other refund keys. An expired or ambiguous operation needs reconciliation against Yoco before a new refund can be issued.
 
 ## Test Cards
 
@@ -266,7 +268,7 @@ Enable debug logging in production with caution:
 
 **Webhooks not working?**
 - Webhook URL must be publicly accessible
-- URL format: `https://your-domain.com/hooks/payment/yoco_yoco`
+- Use the custom raw-body endpoint configured by your store, for example `https://your-domain.com/yoco/webhook`.
 - Check webhook is enabled in Yoco dashboard
 - Check the subscription for `payment.succeeded`, `refund.succeeded` and `refund.failed`. [Checkout webhook registration](https://developer.yoco.com/api-reference/checkout-api/webhooks/register-webhook)
 
