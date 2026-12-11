@@ -170,18 +170,7 @@ A pending Yoco refund leaves the Medusa workflow incomplete. The journal records
 
 ## Test Cards
 
-**Test Mode Enabled:**
-
-For a successful card transaction, use:
-- **Card Number**: `4111 1111 1111 1111`
-- **CVC**: Any 3-digit number
-- **Expiry**: Any valid future date
-
-| Card Number         | Result      |
-| ------------------- | ----------- |
-| 4111 1111 1111 1111 | ✅ Success  |
-| 4000 0000 0000 0000 | ✅ Success  |
-| 4000 0000 0000 0002 | ❌ Declined |
+Use the sandbox card details displayed by the hosted checkout or in the Yoco App. The checkout intended to test a decline completed successfully during our sandbox run. Use the local simulated-gateway scenario for repeatable decline testing. [Yoco testing guide](https://developer.yoco.com/docs/checkout-api/testing)
 
 ## Yoco Fees
 
@@ -279,7 +268,7 @@ Enable debug logging in production with caution:
 - Webhook URL must be publicly accessible
 - URL format: `https://your-domain.com/hooks/payment/yoco_yoco`
 - Check webhook is enabled in Yoco dashboard
-- Verify webhook events are selected: `payment.succeeded`, `payment.failed`
+- Check the subscription for `payment.succeeded`, `refund.succeeded` and `refund.failed`. [Checkout webhook registration](https://developer.yoco.com/api-reference/checkout-api/webhooks/register-webhook)
 
 **Configuration validation errors?**
 - The package uses Zod for configuration validation

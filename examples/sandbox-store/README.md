@@ -34,3 +34,15 @@ $env:YOCO_WEBHOOK_SECRET = 'whsec_bG9jYWwtZml4dHVyZS1vbmx5'
 ```
 
 A passing run records one R250 capture and order, a duplicate acknowledgment, a declined session, and Medusa refunds of R50 and R200. Refunds use a persisted operation key and signed terminal events. Yoco documents checkout refunds as a live-key feature. [Yoco refund guide](https://developer.yoco.com/guides/online-payments/refunding-a-payment)
+
+## Verification on 10–11 December 2026
+
+| Scenario | Yoco sandbox observation | Standalone Medusa observation |
+| --- | --- | --- |
+| R250 payment | Completed for 25,000 ZAR cents | The signed payment notification produced one R250 capture and one order. The regular browser did not record its close time. |
+| Duplicate delivery | The test relay forwarded each original signed notification a second time | Both replays returned HTTP 200 with `duplicate: true`. Each checkout produced one capture and one order. |
+| Intended decline | The second R250 checkout also completed for 25,000 cents | The second signed success notification produced a separate order. Decline handling passed with a local simulated failure event. |
+| R50 refund and retry on the first payment | Both 5,000-cent requests returned HTTP 400. Yoco marked the second response as a replay of the same key. | Zero successful refunds on that payment. |
+| R200 refund on the first payment | The separate 20,000-cent request returned HTTP 400 | Zero successful refunds on that payment. |
+
+Across both sandbox checkouts Medusa captured R500 in test payments. The local regression run used a separate R250 payment and recorded exactly two refunds of R50 and R200, with a net of R0. All 17 provider tests passed. Yoco requires a live-key checkout for a completed refund. [Refund guide](https://developer.yoco.com/guides/online-payments/refunding-a-payment)
